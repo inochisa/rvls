@@ -316,6 +316,10 @@ Hart::Hart(Context& context, u32 hartId, const RvlsCpuConfig &config, CpuMemoryV
     }
 }
 
+void Hart::checkFinalState() const {
+    assertTrue(context, hartId, "unconsumed MMU store event at final drain\n", sif->mmuStoreQueue.empty());
+}
+
 void Hart::close() {
     auto f = proc->get_log_file();
     if(f) fclose(f);
@@ -397,7 +401,8 @@ std::string Hart::formatFailureContext() const {
            << " data=0x";
         for(u32 i = 0; i < front.length && i < sizeof(front.bytes); ++i)
             ss << std::format("{:02x}", front.bytes[i]);
-        ss << " error=" << front.error << "\n";
+        ss << " error=" << front.error
+           << " outcome=" << (front.error ? "error" : "success") << "\n";
     }
 
     if(state) {

@@ -24,6 +24,7 @@ public:
     void loadBytes(u64 offset, u32 length, u8* bytes);
     void cpuMemoryViewNew(u32 id, u64 readIds, u64 writeIds);
     void rvNew(u32 hartId, const RvlsCpuConfig &cpuConfig, u32 viewId, FILE *logs);
+    void checkFinalState() const;
     void close();
     void print();
 };

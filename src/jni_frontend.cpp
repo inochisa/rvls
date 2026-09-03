@@ -83,7 +83,20 @@ JNIEXPORT jlong JNICALL Java_rvls_jni_Frontend_newContext(JNIEnv * env, jobject 
 }
 
 rvlsJni(deleteContext)){
+    std::string finalError;
+    try {
+        c->checkFinalState();
+    } catch (const std::exception &e) {
+        finalError = e.what();
+    }
     delete (Context*)handle;
+    if(!finalError.empty()) {
+        auto exception = env->FindClass("java/lang/IllegalStateException");
+        if(exception != nullptr) {
+            env->ThrowNew(exception, finalError.c_str());
+            env->DeleteLocalRef(exception);
+        }
+    }
 }
 
 rvlsJni(spikeDebug), jboolean enable){

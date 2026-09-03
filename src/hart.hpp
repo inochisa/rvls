@@ -124,7 +124,7 @@ public:
     Hart(Context& context, u32 hartId, const RvlsCpuConfig &config, CpuMemoryView *memory, FILE *logs);
     Hart(const Hart&) = delete;
     Hart(Hart&&) = delete;
-
+    void checkFinalState() const;
     void close();
     void setPc(u64 pc);
     void setRegister(s32 id, u64 value);

@@ -31,6 +31,12 @@ void Context::rvNew(u32 hartId, const RvlsCpuConfig &cpuConfig, u32 viewId, FILE
     if(config.spikeLogCommit) hart.proc->enable_log_commits();
 }
 
+void Context::checkFinalState() const {
+    for(const auto& entry : harts){
+        entry.second.checkFinalState();
+    }
+}
+
 void Context::close(){
     for(auto& [hartId, hart]: harts){
         hart.close();
