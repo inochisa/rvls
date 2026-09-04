@@ -22,6 +22,10 @@ class TraceIo (var write: Boolean,
   def serialized() = f"${write.toInt} $address%016x ${data.reverse.toList.bytesToHex} $mask%02x $size ${error.toInt}"
 }
 
+object MmuStorePhysicalState extends Enumeration {
+  val Pending, Committed, Superseded, Error = Value
+}
+
 trait TraceBackend{
   def spinalSimFlusher(period: Long): this.type = {
     periodicaly(period)(flush())
@@ -55,6 +59,10 @@ trait TraceBackend{
                 observedCycle: Long, address: Long, lengthBytes: Int,
                 expected: Long, desired: Long, observed: Long,
                 error: Boolean, updated: Boolean): Unit = {}
+  def mmuStorePhysical(hartId: Int, sourceId: Int, attemptId: Long,
+                       observedCycle: Long, address: Long, lengthBytes: Int,
+                       data: Long, error: Boolean,
+                       state: MmuStorePhysicalState.Value): Unit = {}
   def setInterrupt(hartId : Int, intId : Int, value : Boolean) : Unit
   def addRegion(hartId : Int, kind : Int, base : Long, size : Long) : Unit
   def addRegion(hartId : Int, kind : Int, mapping : AddressMapping) : Unit = {
@@ -145,6 +153,13 @@ class FileBackend(f : File) extends TraceBackend{
                          observed: Long, error: Boolean, updated: Boolean): Unit = {
     log(f"rv mmu pte-cas $hartId $sourceId $attemptId $observedCycle " +
       f"$address%016x $lengthBytes $expected%016x $desired%016x $observed%016x ${error.toInt} ${updated.toInt}\n")
+  }
+  override def mmuStorePhysical(hartId: Int, sourceId: Int, attemptId: Long,
+                                observedCycle: Long, address: Long,
+                                lengthBytes: Int, data: Long, error: Boolean,
+                                state: MmuStorePhysicalState.Value): Unit = {
+    log(f"rv mmu physical-store $hartId $sourceId $attemptId $observedCycle " +
+      f"$address%016x $lengthBytes $data%016x ${error.toInt} ${state.toString.toLowerCase}\n")
   }
   override def setInterrupt(hartId: Int, intId: Int, value: Boolean) = {
     log(f"rv int set $hartId $intId ${value.toInt}\n")

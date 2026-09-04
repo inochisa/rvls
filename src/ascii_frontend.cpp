@@ -136,6 +136,17 @@ void checkFile(std::ifstream &lines, RvlsConfig &config){
                           >> dec >> error >> updated;
                         if(!f) throw runtime_error(line);
                         context.mmuPteCas(hartId, sourceId, attemptId, observedCycle, address, length, expected, desired, observed, error, updated);
+                    } else if(str == "physical-store") {
+                        u32 hartId, sourceId, length;
+                        u64 attemptId, observedCycle, address, data;
+                        bool error;
+                        string state;
+                        f >> hartId >> sourceId >> attemptId >> observedCycle
+                          >> hex >> address >> dec >> length
+                          >> hex >> data >> dec >> error >> state;
+                        if(!f || (state != "pending" && state != "committed" &&
+                                  state != "superseded" && state != "error"))
+                            throw runtime_error(line);
                     } else {
                         throw runtime_error(line);
                     }
