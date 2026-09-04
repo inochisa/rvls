@@ -79,6 +79,7 @@ public:
     virtual bool mmio_load(reg_t addr, size_t len, u8* bytes);
     virtual bool mmio_store(reg_t addr, size_t len, const u8* bytes);
     virtual bool mmio_mmu_store(reg_t addr, size_t len, const u8* bytes);
+    virtual void mmio_mmu_store_fault(reg_t addr, size_t len, const u8* bytes);
     virtual void proc_reset(unsigned id);
     virtual const cfg_t &get_cfg() const;
     virtual const map<size_t, processor_t*>& get_harts() const;
@@ -87,6 +88,7 @@ public:
     bool isIo(u64 address);
     bool isFetchable(u64 address);
     Region* getRegion(u64 address);
+    const TraceMmuStore& checkMmuStore(reg_t addr, size_t len, const u8* bytes);
 };
 
 class Hart{

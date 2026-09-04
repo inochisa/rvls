@@ -190,13 +190,18 @@ bool SpikeIf::mmio_store(reg_t addr, size_t len, const u8* bytes)  {
     return false;
 }
 
-bool SpikeIf::mmio_mmu_store(reg_t addr, size_t len, const u8* bytes) {
+const TraceMmuStore& SpikeIf::checkMmuStore(reg_t addr, size_t len, const u8* bytes) {
     assertTrue(memory->context, hartId, "missing MMU store event\n", !mmuStoreQueue.empty());
     const auto &dut = mmuStoreQueue.front();
 
     assertEq(memory->context, hartId, "MMU store address\n", dut.address, addr);
     assertEq(memory->context, hartId, "MMU store length\n", dut.length, len);
     assertTrue(memory->context, hartId, "MMU store data\n", len <= sizeof(dut.bytes) && !memcmp(dut.bytes, bytes, len));
+    return dut;
+}
+
+bool SpikeIf::mmio_mmu_store(reg_t addr, size_t len, const u8* bytes) {
+    const auto &dut = checkMmuStore(addr, len, bytes);
 
     if (dut.error) {
         mmuStoreQueue.pop();
@@ -211,6 +216,12 @@ bool SpikeIf::mmio_mmu_store(reg_t addr, size_t len, const u8* bytes) {
     memory->memory.write(addr, len, const_cast<u8*>(bytes));
     mmuStoreQueue.pop();
     return true;
+}
+
+void SpikeIf::mmio_mmu_store_fault(reg_t addr, size_t len, const u8* bytes) {
+    const auto &dut = checkMmuStore(addr, len, bytes);
+    assertTrue(memory->context, hartId, "MMU store outcome\n", dut.error);
+    mmuStoreQueue.pop();
 }
 // Callback for processors to let the simulation know they were reset.
 void SpikeIf::proc_reset(unsigned id)  {
