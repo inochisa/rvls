@@ -821,6 +821,15 @@ void Hart::mmuStore(u64 address, u32 length, u64 data, bool error) {
     sif->mmuStoreQueue.push(event);
 }
 
+void Hart::mmuStorePhysical(u64 address, u32 length, u64 data) {
+    assertTrue(context, hartId, "physical MMU store event is wider than 8 bytes\n", length <= 8);
+    auto region = sif->getRegion(address);
+    const bool inMemory = region != NULL && region->type == RegionType::mem &&
+                          length <= region->size && address - region->base <= region->size - length;
+    assertTrue(context, hartId, "physical MMU store outside a memory region\n", inMemory);
+    memory->memory.write(address, length, (u8*)&data);
+}
+
 void Hart::setInt(u32 id, bool value){
     u64 mask = 1ULL << id;
     if(value) {

@@ -27,6 +27,7 @@ public class Frontend  {
     public static native String getLastErrorMessage(long handle);
     public static native void ioAccess(long handle, int hartId, boolean write, long address, byte[] data, int mask, int size, boolean error);
     public static native void mmuStore(long handle, int hartId, long address, int lengthBytes, long data, boolean error);
+    public static native void mmuStorePhysical(long handle, int hartId, long address, int lengthBytes, long data);
     public static native void mmuPteCas(long handle, int hartId, int sourceId, long attemptId, long observedCycle, long address, int lengthBytes, long expected, long desired, long observed, boolean error, boolean updated);
     public static native void setInterrupt(long handle, int hartId, int intId, boolean value);
     public static native void addRegion(long handle, int hartId, int kind, long base, long size);

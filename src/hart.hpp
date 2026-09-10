@@ -173,6 +173,7 @@ public:
     void commit(u64 pc, u64 inst);
     void ioAccess(TraceIo io);
     void mmuStore(u64 address, u32 length, u64 data, bool error);
+    void mmuStorePhysical(u64 address, u32 length, u64 data);
     void setInt(u32 id, bool value);
     void scStatus(bool failure);
     void addRegion(Region r);
