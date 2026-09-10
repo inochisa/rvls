@@ -268,6 +268,9 @@ rvlsJni(ioAccess), int hartId, jboolean write, long address, jbyteArray data, in
 rvlsJni(mmuStore), int hartId, long address, int lengthBytes, long data, jboolean error){
     rv->mmuStore(address, lengthBytes, data, error);
 }
+rvlsJni(mmuPteCas), int hartId, int sourceId, long attemptId, long observedCycle, long address, int lengthBytes, long expected, long desired, long observed, jboolean error, jboolean updated){
+    c->mmuPteCas(hartId, sourceId, attemptId, observedCycle, address, lengthBytes, expected, desired, observed, error, updated);
+}
 
 rvlsJni(setInterrupt), int hartId, int intId, jboolean value){
     rv->setInt(intId, value);

@@ -52,6 +52,29 @@ public:
     bool error = false;
 };
 
+class TracePteCas {
+public:
+    u32 hartId = 0;
+    u32 sourceId = 0;
+    u64 attemptId = 0;
+    u64 observedCycle = 0;
+    u64 address = 0;
+    u32 length = 0;
+    u8 expected[8] = {};
+    u8 desired[8] = {};
+    u8 observed[8] = {};
+    bool error = false;
+    bool updated = false;
+};
+
+class TracePteState {
+public:
+    u64 observedCycle = 0;
+    u64 address = 0;
+    u32 length = 0;
+    u8 bytes[8] = {};
+};
+
 
 enum RegionType  {mem = 0, io = 1};
 class Region{
@@ -60,17 +83,26 @@ public:
     u64 base, size;
 };
 
+class Hart;
+
 class SpikeIf : public simif_t{
 public:
     CpuMemoryView *memory;
     u32 hartId;
     queue <TraceIo> ioQueue;
     queue <TraceMmuStore> mmuStoreQueue;
+    vector<TracePteCas> *pteCasEvents;
+    map<u64, TracePteState> *pteCasStates;
+    bool pteCasReservationValid = false;
+    u32 pteCasReservationSource = 0;
+    u64 pteCasReservationAttempt = 0;
     vector<Region> regions;
     cfg_t cfg;
     map<size_t, processor_t*> harts;
 
-    SpikeIf(CpuMemoryView *memory, u32 hartId);
+    SpikeIf(CpuMemoryView *memory, u32 hartId,
+            vector<TracePteCas> *pteCasEvents,
+            map<u64, TracePteState> *pteCasStates);
 
     virtual char* addr_to_mem(reg_t addr);
     virtual bool reservable(reg_t addr);
@@ -80,6 +112,8 @@ public:
     virtual bool mmio_store(reg_t addr, size_t len, const u8* bytes);
     virtual bool mmio_mmu_store(reg_t addr, size_t len, const u8* bytes);
     virtual void mmio_mmu_store_fault(reg_t addr, size_t len, const u8* bytes);
+    virtual bool mmio_mmu_pte_update_probe(reg_t addr, size_t len, const u8* expected, const u8* desired, u8* observed);
+    virtual bool mmio_mmu_compare_exchange(reg_t addr, size_t len, const u8* expected, const u8* desired, bool* updated, bool* error);
     virtual void proc_reset(unsigned id);
     virtual const cfg_t &get_cfg() const;
     virtual const map<size_t, processor_t*>& get_harts() const;
@@ -89,6 +123,8 @@ public:
     bool isFetchable(u64 address);
     Region* getRegion(u64 address);
     const TraceMmuStore& checkMmuStore(reg_t addr, size_t len, const u8* bytes);
+    void invalidatePteCasState(reg_t addr, size_t len);
+    void checkFinalState() const;
 };
 
 class Hart{

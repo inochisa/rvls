@@ -51,6 +51,10 @@ trait TraceBackend{
   def trap(hartId: Int, interrupt : Boolean, code : Int)
   def ioAccess(hartId: Int, access : TraceIo) : Unit
   def mmuStore(hartId: Int, address: Long, lengthBytes: Int, data: Long, error: Boolean): Unit
+  def mmuPteCas(hartId: Int, sourceId: Int, attemptId: Long,
+                observedCycle: Long, address: Long, lengthBytes: Int,
+                expected: Long, desired: Long, observed: Long,
+                error: Boolean, updated: Boolean): Unit = {}
   def setInterrupt(hartId : Int, intId : Int, value : Boolean) : Unit
   def addRegion(hartId : Int, kind : Int, base : Long, size : Long) : Unit
   def addRegion(hartId : Int, kind : Int, mapping : AddressMapping) : Unit = {
@@ -135,6 +139,13 @@ class FileBackend(f : File) extends TraceBackend{
     log(f"rv mmu store $hartId $address%016x $lengthBytes $data%016x ${error.toInt}\n")
   }
 
+  override def mmuPteCas(hartId: Int, sourceId: Int, attemptId: Long,
+                         observedCycle: Long, address: Long,
+                         lengthBytes: Int, expected: Long, desired: Long,
+                         observed: Long, error: Boolean, updated: Boolean): Unit = {
+    log(f"rv mmu pte-cas $hartId $sourceId $attemptId $observedCycle " +
+      f"$address%016x $lengthBytes $expected%016x $desired%016x $observed%016x ${error.toInt} ${updated.toInt}\n")
+  }
   override def setInterrupt(hartId: Int, intId: Int, value: Boolean) = {
     log(f"rv int set $hartId $intId ${value.toInt}\n")
   }
@@ -234,6 +245,7 @@ class RvlsBackend(workspace : File = new File(".")) extends TraceBackend{
   }
   override def ioAccess(hartId: Int, access: TraceIo): Unit = Frontend.ioAccess(handle, hartId, access.write, access.address, access.data, access.mask, access.size, access.error)
   override def mmuStore(hartId: Int, address: Long, lengthBytes: Int, data: Long, error: Boolean): Unit = Frontend.mmuStore(handle, hartId, address, lengthBytes, data, error)
+  override def mmuPteCas(hartId: Int, sourceId: Int, attemptId: Long, observedCycle: Long, address: Long, lengthBytes: Int, expected: Long, desired: Long, observed: Long, error: Boolean, updated: Boolean): Unit = Frontend.mmuPteCas(handle, hartId, sourceId, attemptId, observedCycle, address, lengthBytes, expected, desired, observed, error, updated)
   override def setInterrupt(hartId: Int, intId: Int, value: Boolean): Unit = Frontend.setInterrupt(handle, hartId, intId, value)
   override def addRegion(hartId: Int, kind: Int, base: Long, size: Long): Unit = Frontend.addRegion(handle, hartId, kind, base, size)
   override def loadExecute(hartId: Int, id: Long, addr: Long, len: Long, data: Array[Byte]): Unit = if(!Frontend.loadExecute(handle, hartId, id, addr, len, data)) throw new Exception(Frontend.getLastErrorMessage(handle))

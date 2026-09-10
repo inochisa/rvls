@@ -9,6 +9,7 @@
 #include "context.hpp"
 #include "disasm.h"
 
+#include <algorithm>
 #include <bit>
 #include <format>
 
@@ -90,9 +91,13 @@ static void dumpCsr(std::stringstream &ss, const state_t *state, reg_t address, 
     ss << "\n";
 }
 
-SpikeIf::SpikeIf(CpuMemoryView *memory, u32 hartId){
+SpikeIf::SpikeIf(CpuMemoryView *memory, u32 hartId,
+                 vector<TracePteCas> *pteCasEvents,
+                 map<u64, TracePteState> *pteCasStates){
     this->memory = memory;
     this->hartId = hartId;
+    this->pteCasEvents = pteCasEvents;
+    this->pteCasStates = pteCasStates;
     debug_mmu = NULL;
 }
 
@@ -171,6 +176,7 @@ bool SpikeIf::mmio_load(reg_t addr, size_t len, u8* bytes)  {
 }
 bool SpikeIf::mmio_store(reg_t addr, size_t len, const u8* bytes)  {
     if(isMem(addr)) {
+        invalidatePteCasState(addr, len);
         memory->store(addr, len, (u8*) bytes);
         return true;
     }
@@ -188,6 +194,27 @@ bool SpikeIf::mmio_store(reg_t addr, size_t len, const u8* bytes)  {
     }
 
     return false;
+}
+
+void SpikeIf::invalidatePteCasState(reg_t addr, size_t len) {
+    if(pteCasStates == nullptr) return;
+    for(auto it = pteCasStates->begin(); it != pteCasStates->end();) {
+        const auto &state = it->second;
+        if(state.address < addr + len && addr < state.address + state.length)
+            it = pteCasStates->erase(it);
+        else
+            ++it;
+    }
+    if(pteCasEvents != nullptr) {
+        pteCasEvents->erase(
+            std::remove_if(pteCasEvents->begin(), pteCasEvents->end(),
+                [&](const TracePteCas &event) {
+                    return !event.updated && !event.error &&
+                           event.address < addr + len &&
+                           addr < event.address + event.length;
+                }),
+            pteCasEvents->end());
+    }
 }
 
 const TraceMmuStore& SpikeIf::checkMmuStore(reg_t addr, size_t len, const u8* bytes) {
@@ -222,6 +249,95 @@ void SpikeIf::mmio_mmu_store_fault(reg_t addr, size_t len, const u8* bytes) {
     const auto &dut = checkMmuStore(addr, len, bytes);
     assertTrue(memory->context, hartId, "MMU store outcome\n", dut.error);
     mmuStoreQueue.pop();
+}
+
+bool SpikeIf::mmio_mmu_pte_update_probe(reg_t addr, size_t len, const u8* expected, const u8* desired, u8* observed) {
+    assertTrue(memory->context, hartId, "nested PTE CAS reservation\n", !pteCasReservationValid);
+    assertTrue(memory->context, hartId, "PTE CAS probe has an invalid width\n", len == 4 || len == 8);
+
+    size_t own = (size_t)-1;
+    for(size_t i = 0; i < pteCasEvents->size(); ++i) {
+        if((*pteCasEvents)[i].hartId == hartId) {
+            own = i;
+            break;
+        }
+    }
+
+    if(own != (size_t)-1) {
+        const auto event = (*pteCasEvents)[own];
+        assertEq(memory->context, hartId, "PTE CAS probe address\n", event.address, addr);
+        assertEq(memory->context, hartId, "PTE CAS probe length\n", event.length, len);
+        assertTrue(memory->context, hartId, "PTE CAS probe expected value\n", !memcmp(event.expected, expected, len));
+        assertTrue(memory->context, hartId, "PTE CAS probe desired value\n", !memcmp(event.desired, desired, len));
+
+        if(!event.updated && !event.error) {
+            assertTrue(memory->context, hartId, "PTE CAS mismatch did not change the PTE\n", memcmp(event.observed, expected, len));
+            memcpy(observed, event.observed, len);
+            pteCasEvents->erase(pteCasEvents->begin() + own);
+            return true;
+        }
+
+        pteCasReservationValid = true;
+        pteCasReservationSource = event.sourceId;
+        pteCasReservationAttempt = event.attemptId;
+        memcpy(observed, expected, len);
+        return true;
+    }
+
+    auto state = pteCasStates->find(addr);
+    // Spike probes before SHDLT's capacity and logger-store checks.  Either
+    // check may terminate the access before RTL issues a PTE CAS, leaving no
+    // local terminal or trace-derived remote state to consume.  Report this
+    // probe as unhandled so Spike can perform that pre-CAS check.  If the
+    // access instead reaches compare-exchange, its missing-reservation check
+    // still rejects a genuinely absent RTL CAS terminal.
+    if(state == pteCasStates->end()) return false;
+    assertEq(memory->context, hartId, "remote PTE CAS state length\n", state->second.length, len);
+    assertTrue(memory->context, hartId, "remote PTE CAS state did not change the PTE\n", memcmp(state->second.bytes, expected, len));
+    memcpy(observed, state->second.bytes, len);
+    return true;
+}
+
+bool SpikeIf::mmio_mmu_compare_exchange(reg_t addr, size_t len, const u8* expected, const u8* desired, bool* updated, bool* error) {
+    assertTrue(memory->context, hartId, "missing PTE CAS reservation\n", pteCasReservationValid);
+
+    size_t match = (size_t)-1;
+    for(size_t i = 0; i < pteCasEvents->size(); ++i) {
+        const auto &event = (*pteCasEvents)[i];
+        if(event.hartId != hartId ||
+           event.sourceId != pteCasReservationSource ||
+           event.attemptId != pteCasReservationAttempt) continue;
+        match = i;
+        break;
+    }
+    assertTrue(memory->context, hartId, "missing local PTE CAS outcome\n", match != (size_t)-1);
+
+    const auto event = (*pteCasEvents)[match];
+    assertEq(memory->context, hartId, "PTE CAS commit address\n", event.address, addr);
+    assertEq(memory->context, hartId, "PTE CAS commit length\n", event.length, len);
+    assertTrue(memory->context, hartId, "PTE CAS commit expected value\n", !memcmp(event.expected, expected, len));
+    assertTrue(memory->context, hartId, "PTE CAS commit desired value\n", !memcmp(event.desired, desired, len));
+    assertTrue(memory->context, hartId, "PTE CAS mismatch reached the commit callback\n", event.updated || event.error);
+
+    const auto &store = checkMmuStore(addr, len, desired);
+    assertEq(memory->context, hartId, "PTE CAS store outcome\n", store.error, event.error);
+    if(!event.error) {
+        memory->memory.write(addr, len, const_cast<u8*>(desired));
+    }
+    mmuStoreQueue.pop();
+
+    *updated = event.updated;
+    *error = event.error;
+    pteCasEvents->erase(pteCasEvents->begin() + match);
+    pteCasReservationValid = false;
+    return true;
+}
+
+void SpikeIf::checkFinalState() const {
+    assertTrue(memory->context, hartId, "unconsumed MMU store event at final drain\n",
+               mmuStoreQueue.empty());
+    assertTrue(memory->context, hartId, "unconsumed PTE CAS reservation at final drain\n",
+               !pteCasReservationValid);
 }
 // Callback for processors to let the simulation know they were reset.
 void SpikeIf::proc_reset(unsigned id)  {
@@ -263,7 +379,7 @@ Hart::Hart(Context& context, u32 hartId, const RvlsCpuConfig &config, CpuMemoryV
     this->physWidth = config.physWidth;
     this->isaStorage = config.isa;
     this->privStorage = config.priv;
-    sif = new SpikeIf(memory, hartId);
+    sif = new SpikeIf(memory, hartId, &context.pteCasEvents, &context.pteCasStates);
     sif->cfg.isa = this->isaStorage.c_str();
     sif->cfg.priv = this->privStorage.c_str();
     sif->cfg.pmpregions = config.pmpNum;
@@ -328,7 +444,7 @@ Hart::Hart(Context& context, u32 hartId, const RvlsCpuConfig &config, CpuMemoryV
 }
 
 void Hart::checkFinalState() const {
-    assertTrue(context, hartId, "unconsumed MMU store event at final drain\n", sif->mmuStoreQueue.empty());
+    sif->checkFinalState();
 }
 
 void Hart::close() {

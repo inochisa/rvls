@@ -126,6 +126,16 @@ void checkFile(std::ifstream &lines, RvlsConfig &config){
                         bool error;
                         f >> hartId >> hex >> address >> dec >> length >> hex >> data >> dec >> error;
                         rv->mmuStore(address, length, data, error);
+                    } else if(str == "pte-cas") {
+                        u32 hartId, sourceId, length;
+                        u64 attemptId, observedCycle, address, expected, desired, observed;
+                        bool error, updated;
+                        f >> hartId >> sourceId >> attemptId >> observedCycle
+                          >> hex >> address >> dec >> length
+                          >> hex >> expected >> desired >> observed
+                          >> dec >> error >> updated;
+                        if(!f) throw runtime_error(line);
+                        context.mmuPteCas(hartId, sourceId, attemptId, observedCycle, address, length, expected, desired, observed, error, updated);
                     } else {
                         throw runtime_error(line);
                     }
