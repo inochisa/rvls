@@ -84,10 +84,17 @@ JNIEXPORT jlong JNICALL Java_rvls_jni_Frontend_newContext(JNIEnv * env, jobject 
 
 rvlsJni(deleteContext)){
     std::string finalError;
-    try {
-        c->checkFinalState();
-    } catch (const std::exception &e) {
-        finalError = e.what();
+    if(!c->lastErrorMessage.empty()) {
+        // Preserve the first lock-step failure.  A secondary drain failure is
+        // expected after aborting at the mismatching instruction and must not
+        // hide the actionable cause.
+        finalError = c->lastErrorMessage;
+    } else {
+        try {
+            c->checkFinalState();
+        } catch (const std::exception &e) {
+            finalError = e.what();
+        }
     }
     delete (Context*)handle;
     if(!finalError.empty()) {
