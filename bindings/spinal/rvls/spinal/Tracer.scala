@@ -55,6 +55,11 @@ trait TraceBackend{
   def trap(hartId: Int, interrupt : Boolean, code : Int)
   def ioAccess(hartId: Int, access : TraceIo) : Unit
   def mmuStore(hartId: Int, address: Long, lengthBytes: Int, data: Long, error: Boolean): Unit
+  def mmuUpdateAccepted(hartId: Int, sourceId: Int, cycle: Long,
+                        address: Long, lengthBytes: Int, expected: Long,
+                        data: Long, logger: Boolean, cas: Boolean): Unit = {}
+  def mmuUpdateRedo(hartId: Int, sourceId: Int, cycle: Long,
+                    cas: Boolean): Unit = {}
   def mmuStorePhysical(hartId: Int, sourceId: Int, attemptId: Long,
                        observedCycle: Long, address: Long, lengthBytes: Int,
                        data: Long, error: Boolean,
@@ -145,6 +150,19 @@ class FileBackend(f : File) extends TraceBackend{
 
   override def mmuStore(hartId: Int, address: Long, lengthBytes: Int, data: Long, error: Boolean): Unit = {
     log(f"rv mmu store $hartId $address%016x $lengthBytes $data%016x ${error.toInt}\n")
+  }
+
+  override def mmuUpdateAccepted(hartId: Int, sourceId: Int, cycle: Long,
+                                 address: Long, lengthBytes: Int,
+                                 expected: Long, data: Long,
+                                 logger: Boolean, cas: Boolean): Unit = {
+    log(f"rv mmu update-accept $hartId $sourceId $cycle $address%016x " +
+      f"$lengthBytes $expected%016x $data%016x ${logger.toInt} ${cas.toInt}\n")
+  }
+
+  override def mmuUpdateRedo(hartId: Int, sourceId: Int, cycle: Long,
+                              cas: Boolean): Unit = {
+    log(f"rv mmu update-redo $hartId $sourceId $cycle ${cas.toInt}\n")
   }
 
   override def mmuStorePhysical(hartId: Int, sourceId: Int, attemptId: Long,
